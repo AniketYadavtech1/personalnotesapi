@@ -1,7 +1,4 @@
-
 const pool = require("../config/db");
-
-
 
 const createNote = async (userId, title, content, category) => {
     const result = await pool.query(
@@ -18,7 +15,6 @@ const createNote = async (userId, title, content, category) => {
             false
         ]
     );
-
     return result.rows[0];
 };
 
@@ -77,8 +73,6 @@ const getNoteById = async (noteId, userId) => {
     return result.rows[0];
 };
 
-
-
 const updateNote = async (
     noteId,
     userId,
@@ -99,8 +93,6 @@ const updateNote = async (
 
     return result.rows[0];
 };
-
-
 
 const deleteNote = async (noteId, userId) => {
     const result = await pool.query(

@@ -1,7 +1,7 @@
 
 const Note = require("../models/noteModel");
 
-// CREATE NOTE
+
 
 const createNote = async (req, res) => {
     try {
@@ -54,7 +54,7 @@ const createNote = async (req, res) => {
 
 
 
-// GET ALL NOTES
+
 const getAllNotes = async (req, res) => {
     try {
         const {
@@ -108,7 +108,7 @@ const getAllNotes = async (req, res) => {
 };
 
 
-// GET SINGLE NOTE
+
 const getNoteById = async (req, res) => {
     try {
         const noteId = Number(req.params.id);
@@ -148,7 +148,7 @@ const getNoteById = async (req, res) => {
 };
 
 
-// UPDATE NOTE
+
 const updateNote = async (req, res) => {
     try {
         const noteId = Number(req.params.id);
@@ -247,7 +247,7 @@ const deleteNote = async (req, res) => {
 };
 
 
-// PIN / UNPIN NOTE
+
 const togglePin = async (req, res) => {
     try {
         const noteId = Number(req.params.id);
@@ -299,7 +299,7 @@ const togglePin = async (req, res) => {
 };
 
 
-// ARCHIVE / UNARCHIVE NOTE
+
 const toggleArchive = async (req, res) => {
     try {
         const noteId = Number(req.params.id);

@@ -21,7 +21,7 @@ const authMiddleware = (req, res, next) => {
             });
         }
 
-        // Verify JWT token
+     
         const decoded = jwt.verify(
             token,
             process.env.JWT_SECRET
