@@ -10,7 +10,7 @@ const createNote = async (userId, title, content, category) => {
             userId,
             title,
             content || "",
-            category || "General",
+            category || "general",
             false,
             false
         ]
@@ -28,7 +28,7 @@ const getAllNotes = async (userId, filters = {}) => {
         is_archived
     } = filters;
 
-    let query = `SELECT * FROM notes WHERE user_id = $1`;
+    let query = `SELECT * FROM public.notes WHERE user_id = $1`;
     const values = [userId];
 
     if (search) {
@@ -40,8 +40,8 @@ const getAllNotes = async (userId, filters = {}) => {
     }
 
     if (category) {
-        values.push(category);
-        query += ` AND category = $${values.length}`;
+        values.push(category.trim());
+        query += ` AND LOWER(category) = LOWER($${values.length})`;
     }
 
     if (is_pinned !== undefined) {
@@ -65,7 +65,7 @@ const getAllNotes = async (userId, filters = {}) => {
 
 const getNoteById = async (noteId, userId) => {
     const result = await pool.query(
-        `SELECT * FROM notes
+        `SELECT * FROM public.notes
          WHERE id = $1 AND user_id = $2`,
         [noteId, userId]
     );
@@ -81,7 +81,7 @@ const updateNote = async (
     category
 ) => {
     const result = await pool.query(
-        `UPDATE notes
+        `UPDATE public.notes
          SET title = $1,
              content = $2,
              category = $3,
@@ -96,7 +96,7 @@ const updateNote = async (
 
 const deleteNote = async (noteId, userId) => {
     const result = await pool.query(
-        `DELETE FROM notes
+        `DELETE FROM public.notes
          WHERE id = $1 AND user_id = $2
          RETURNING *`,
         [noteId, userId]
@@ -109,7 +109,7 @@ const deleteNote = async (noteId, userId) => {
 
 const togglePin = async (noteId, userId, isPinned) => {
     const result = await pool.query(
-        `UPDATE notes
+        `UPDATE public.notes
          SET is_pinned = $1,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = $2 AND user_id = $3
@@ -124,7 +124,7 @@ const togglePin = async (noteId, userId, isPinned) => {
 
 const toggleArchive = async (noteId, userId, isArchived) => {
     const result = await pool.query(
-        `UPDATE notes
+        `UPDATE public.notes
          SET is_archived = $1,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = $2 AND user_id = $3

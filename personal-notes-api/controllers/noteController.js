@@ -3,6 +3,20 @@ const Note = require("../models/noteModel");
 
 
 
+const normalizeCategory = (category) => {
+    if (category === undefined || category === null) {
+        return { value: "general" };
+    }
+    if (typeof category !== "string") {
+        return { error: "Category must be a string" };
+    }
+    const trimmed = category.trim();
+    if (trimmed.length > 100) {
+        return { error: "Category cannot exceed 100 characters" };
+    }
+    return { value: trimmed || "general" };
+};
+
 const createNote = async (req, res) => {
     try {
         const { title, content, category } = req.body;
@@ -21,6 +35,14 @@ const createNote = async (req, res) => {
             });
         }
 
+        const categoryResult = normalizeCategory(category);
+        if (categoryResult.error) {
+            return res.status(400).json({
+                success: false,
+                message: categoryResult.error
+            });
+        }
+
         if (!req.user || !req.user.id) {
             return res.status(401).json({
                 success: false,
@@ -31,8 +53,8 @@ const createNote = async (req, res) => {
         const note = await Note.createNote(
             req.user.id,
             title.trim(),
-            content || "",
-            category || "General"
+            typeof content === "string" ? content : "",
+            categoryResult.value
         );
 
         return res.status(201).json({
@@ -161,7 +183,7 @@ const updateNote = async (req, res) => {
             });
         }
 
-        if (!title || !title.trim()) {
+        if (!title || typeof title !== "string" || !title.trim()) {
             return res.status(400).json({
                 success: false,
                 message: "Note title is required"
@@ -175,12 +197,20 @@ const updateNote = async (req, res) => {
             });
         }
 
+        const categoryResult = normalizeCategory(category);
+        if (categoryResult.error) {
+            return res.status(400).json({
+                success: false,
+                message: categoryResult.error
+            });
+        }
+
         const note = await Note.updateNote(
             noteId,
             req.user.id,
             title.trim(),
-            content || "",
-            category || "General"
+            typeof content === "string" ? content : "",
+            categoryResult.value
         );
 
         if (!note) {

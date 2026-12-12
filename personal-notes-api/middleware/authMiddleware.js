@@ -1,7 +1,8 @@
 
 const jwt = require("jsonwebtoken");
+const pool = require("../config/db");
 
-const authMiddleware = (req, res, next) => {
+const authMiddleware = async (req, res, next) => {
     try {
         const authHeader = req.headers.authorization;
 
@@ -21,15 +22,44 @@ const authMiddleware = (req, res, next) => {
             });
         }
 
-     
         const decoded = jwt.verify(
             token,
             process.env.JWT_SECRET
         );
 
+        if (!decoded || !decoded.id || decoded.type !== "user") {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid token. Please login again."
+            });
+        }
+
+        const result = await pool.query(
+            `SELECT id, is_active
+             FROM public.users
+             WHERE id = $1`,
+            [decoded.id]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(401).json({
+                success: false,
+                message: "User account not found. Please login again."
+            });
+        }
+
+        const user = result.rows[0];
+
+        if (!user.is_active) {
+            return res.status(403).json({
+                success: false,
+                message: "Account is deactivated. Please contact support."
+            });
+        }
+
         // Store authenticated user ID
         req.user = {
-            id: decoded.id
+            id: user.id
         };
 
         next();
@@ -42,9 +72,17 @@ const authMiddleware = (req, res, next) => {
             });
         }
 
-        return res.status(401).json({
+        if (error.name === "JsonWebTokenError") {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid token. Please login again."
+            });
+        }
+
+        console.error("Auth middleware error:", error);
+        return res.status(500).json({
             success: false,
-            message: "Invalid token. Please login again."
+            message: "Internal server error"
         });
     }
 };

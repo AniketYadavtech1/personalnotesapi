@@ -12,22 +12,28 @@ const signup = async (req, res) => {
                 message: "Name, email and password are required"
             });
         }
-        const cleanName = name.trim();
-        const cleanEmail = email.trim().toLowerCase();
-        if (!cleanName) {
+        const cleanName = typeof name === "string" ? name.trim() : "";
+        const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+        if (!cleanName || !cleanEmail) {
             return res.status(400).json({
                 success: false,
-                message: "Name cannot be empty"
+                message: "Name and email cannot be empty"
             });
         }
-        if (password.length < 8) {
+        if (cleanName.length > 100) {
+            return res.status(400).json({
+                success: false,
+                message: "Name cannot exceed 100 characters"
+            });
+        }
+        if (typeof password !== "string" || password.length < 8) {
             return res.status(400).json({
                 success: false,
                 message: "Password must be at least 8 characters"
             });
         }
         const existingUser = await pool.query(
-            "SELECT id FROM users WHERE email = $1",
+            "SELECT id FROM public.users WHERE email = $1",
             [cleanEmail]
         );
 
@@ -39,9 +45,9 @@ const signup = async (req, res) => {
         }
         const hashedPassword = await bcrypt.hash(password, 12);
         const result = await pool.query(
-            `INSERT INTO users (name, email, password)
+            `INSERT INTO public.users (name, email, password)
              VALUES ($1, $2, $3)
-             RETURNING id, name, email, created_at`,
+             RETURNING id, name, email, is_active, created_at, updated_at`,
             [cleanName, cleanEmail, hashedPassword]
         );
         const user = result.rows[0];
@@ -83,11 +89,18 @@ const login = async (req, res) => {
             });
         }
 
-        const cleanEmail = email.trim().toLowerCase();
+        const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+        if (!cleanEmail || typeof password !== "string") {
+            return res.status(400).json({
+                success: false,
+                message: "Valid email and password are required"
+            });
+        }
 
-      
         const result = await pool.query(
-            "SELECT * FROM users WHERE email = $1",
+            `SELECT id, name, email, password, is_active, created_at, updated_at
+             FROM public.users
+             WHERE email = $1`,
             [cleanEmail]
         );
 
@@ -100,7 +113,6 @@ const login = async (req, res) => {
 
         const user = result.rows[0];
 
-       
         const isPasswordCorrect = await bcrypt.compare(
             password,
             user.password
@@ -113,7 +125,13 @@ const login = async (req, res) => {
             });
         }
 
-     
+        if (!user.is_active) {
+            return res.status(403).json({
+                success: false,
+                message: "Account is deactivated. Please contact support."
+            });
+        }
+
         const token = generateToken(user.id);
 
         return res.status(200).json({
@@ -124,7 +142,9 @@ const login = async (req, res) => {
                 id: user.id,
                 name: user.name,
                 email: user.email,
-                created_at: user.created_at
+                is_active: user.is_active,
+                created_at: user.created_at,
+                updated_at: user.updated_at
             }
         });
 
@@ -143,8 +163,8 @@ const login = async (req, res) => {
 const getProfile = async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT id, name, email, created_at
-             FROM users
+            `SELECT id, name, email, is_active, created_at, updated_at
+             FROM public.users
              WHERE id = $1`,
             [req.user.id]
         );
