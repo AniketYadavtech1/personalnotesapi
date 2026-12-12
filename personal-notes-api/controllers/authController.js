@@ -2,7 +2,6 @@ const pool = require("../config/db");
 const bcrypt = require("bcryptjs");
 const generateToken = require("../utils/generateToken");
 
-
 const signup = async (req, res) => {
     try {
         const { name, email, password } = req.body;
