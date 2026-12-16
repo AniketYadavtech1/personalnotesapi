@@ -271,7 +271,6 @@ const sendOtp = async (req, res) => {
 
     } catch (error) {
         console.error("Send OTP Error:", error);
-
         return res.status(500).json({
             success: false,
             message: "Unable to send OTP",
