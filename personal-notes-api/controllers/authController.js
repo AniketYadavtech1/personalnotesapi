@@ -162,7 +162,6 @@ const login = async (req, res) => {
 };
 
 
-
 const getProfile = async (req, res) => {
     try {
         const result = await pool.query(
@@ -197,9 +196,6 @@ const getProfile = async (req, res) => {
 
 
 
-
-
-// STEP 1: Send OTP to email
 const sendOtp = async (req, res) => {
     try {
         const { email } = req.body;
@@ -213,7 +209,7 @@ const sendOtp = async (req, res) => {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        // Check whether user exists
+       
         const userResult = await pool.query(
             "SELECT id, name, email, is_active FROM public.users WHERE LOWER(email) = $1",
             [normalizedEmail]
@@ -233,28 +229,28 @@ const sendOtp = async (req, res) => {
             });
         }
 
-        // Generate 6-digit OTP
+    
         const otp = crypto.randomInt(100000, 1000000).toString();
 
-        // Hash OTP before saving
+       
         const otpHash = await bcrypt.hash(otp, 10);
 
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-        // Remove previous OTP
+      
         await pool.query(
             "DELETE FROM email_otps WHERE email = $1",
             [normalizedEmail]
         );
 
-        // Save new OTP
+     
         await pool.query(
             `INSERT INTO email_otps (email, otp_hash, expires_at)
              VALUES ($1, $2, $3)`,
             [normalizedEmail, otpHash, expiresAt]
         );
 
-        // Send OTP email
+       
         await transporter.sendMail({
             from: process.env.EMAIL_USER,
             to: normalizedEmail,
@@ -284,7 +280,7 @@ const sendOtp = async (req, res) => {
 };
 
 
-// STEP 2: Verify OTP and generate JWT
+
 const verifyOtp = async (req, res) => {
     try {
         const { email, otp } = req.body;
@@ -323,7 +319,7 @@ const verifyOtp = async (req, res) => {
 
         const otpRecord = otpResult.rows[0];
 
-        // Check expiry
+     
         if (new Date(otpRecord.expires_at) < new Date()) {
             await pool.query(
                 "DELETE FROM email_otps WHERE id = $1",
@@ -336,7 +332,6 @@ const verifyOtp = async (req, res) => {
             });
         }
 
-        // Limit incorrect attempts
         if (otpRecord.attempts >= 5) {
             await pool.query(
                 "DELETE FROM email_otps WHERE id = $1",
@@ -349,7 +344,7 @@ const verifyOtp = async (req, res) => {
             });
         }
 
-        // Compare OTP
+       
         const isMatch = await bcrypt.compare(
             String(otp),
             otpRecord.otp_hash
@@ -367,13 +362,13 @@ const verifyOtp = async (req, res) => {
             });
         }
 
-        // OTP is valid: remove it (one-time use)
+       
         await pool.query(
             "DELETE FROM email_otps WHERE id = $1",
             [otpRecord.id]
         );
 
-        // Get user
+     
         const userResult = await pool.query(
             `SELECT id, name, email, is_active, created_at, updated_at
              FROM public.users
@@ -397,7 +392,7 @@ const verifyOtp = async (req, res) => {
             });
         }
 
-        // Generate JWT compatible with authMiddleware
+       
         const token = generateToken(user.id);
 
         return res.status(200).json({
@@ -416,9 +411,6 @@ const verifyOtp = async (req, res) => {
         });
     }
 };
-
-
-
 
 
 
