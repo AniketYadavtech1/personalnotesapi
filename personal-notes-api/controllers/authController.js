@@ -1,11 +1,14 @@
 const pool = require("../config/db");
 const bcrypt = require("bcryptjs");
 const generateToken = require("../utils/generateToken");
+const crypto = require("crypto");
+const transporter = require("../config/mailer");
+
 
 const signup = async (req, res) => {
     try {
         const { name, email, password } = req.body;
-    
+
         if (!name || !email || !password) {
             return res.status(400).json({
                 success: false,
@@ -193,8 +196,236 @@ const getProfile = async (req, res) => {
 };
 
 
+
+
+
+// STEP 1: Send OTP to email
+const sendOtp = async (req, res) => {
+    try {
+        const { email } = req.body;
+
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return res.status(400).json({
+                success: false,
+                message: "Please enter a valid email address",
+            });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        // Check whether user exists
+        const userResult = await pool.query(
+            "SELECT id, name, email, is_active FROM public.users WHERE LOWER(email) = $1",
+            [normalizedEmail]
+        );
+
+        if (userResult.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Email is not registered",
+            });
+        }
+
+        if (!userResult.rows[0].is_active) {
+            return res.status(403).json({
+                success: false,
+                message: "Account is deactivated. Please contact support.",
+            });
+        }
+
+        // Generate 6-digit OTP
+        const otp = crypto.randomInt(100000, 1000000).toString();
+
+        // Hash OTP before saving
+        const otpHash = await bcrypt.hash(otp, 10);
+
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+        // Remove previous OTP
+        await pool.query(
+            "DELETE FROM email_otps WHERE email = $1",
+            [normalizedEmail]
+        );
+
+        // Save new OTP
+        await pool.query(
+            `INSERT INTO email_otps (email, otp_hash, expires_at)
+             VALUES ($1, $2, $3)`,
+            [normalizedEmail, otpHash, expiresAt]
+        );
+
+        // Send OTP email
+        await transporter.sendMail({
+            from: process.env.EMAIL_USER,
+            to: normalizedEmail,
+            subject: "Your Login OTP",
+            html: `
+                <h2>Email Verification</h2>
+                <p>Your OTP is:</p>
+                <h1>${otp}</h1>
+                <p>This OTP expires in 5 minutes.</p>
+                <p>Do not share this OTP with anyone.</p>
+            `,
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "OTP sent successfully",
+        });
+
+    } catch (error) {
+        console.error("Send OTP Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to send OTP",
+        });
+    }
+};
+
+
+// STEP 2: Verify OTP and generate JWT
+const verifyOtp = async (req, res) => {
+    try {
+        const { email, otp } = req.body;
+
+        if (!email || !otp) {
+            return res.status(400).json({
+                success: false,
+                message: "Email and OTP are required",
+            });
+        }
+
+        if (!/^\d{6}$/.test(String(otp))) {
+            return res.status(400).json({
+                success: false,
+                message: "OTP must contain 6 digits",
+            });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        // Find OTP record
+        const otpResult = await pool.query(
+            `SELECT * FROM email_otps
+             WHERE email = $1
+             ORDER BY created_at DESC
+             LIMIT 1`,
+            [normalizedEmail]
+        );
+
+        if (otpResult.rows.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "OTP not found. Please request a new OTP",
+            });
+        }
+
+        const otpRecord = otpResult.rows[0];
+
+        // Check expiry
+        if (new Date(otpRecord.expires_at) < new Date()) {
+            await pool.query(
+                "DELETE FROM email_otps WHERE id = $1",
+                [otpRecord.id]
+            );
+
+            return res.status(400).json({
+                success: false,
+                message: "OTP expired. Please request a new OTP",
+            });
+        }
+
+        // Limit incorrect attempts
+        if (otpRecord.attempts >= 5) {
+            await pool.query(
+                "DELETE FROM email_otps WHERE id = $1",
+                [otpRecord.id]
+            );
+
+            return res.status(429).json({
+                success: false,
+                message: "Too many attempts. Request a new OTP",
+            });
+        }
+
+        // Compare OTP
+        const isMatch = await bcrypt.compare(
+            String(otp),
+            otpRecord.otp_hash
+        );
+
+        if (!isMatch) {
+            await pool.query(
+                "UPDATE email_otps SET attempts = attempts + 1 WHERE id = $1",
+                [otpRecord.id]
+            );
+
+            return res.status(400).json({
+                success: false,
+                message: "Invalid OTP",
+            });
+        }
+
+        // OTP is valid: remove it (one-time use)
+        await pool.query(
+            "DELETE FROM email_otps WHERE id = $1",
+            [otpRecord.id]
+        );
+
+        // Get user
+        const userResult = await pool.query(
+            `SELECT id, name, email, is_active, created_at, updated_at
+             FROM public.users
+             WHERE LOWER(email) = $1`,
+            [normalizedEmail]
+        );
+
+        if (userResult.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found",
+            });
+        }
+
+        const user = userResult.rows[0];
+
+        if (!user.is_active) {
+            return res.status(403).json({
+                success: false,
+                message: "Account is deactivated. Please contact support.",
+            });
+        }
+
+        // Generate JWT compatible with authMiddleware
+        const token = generateToken(user.id);
+
+        return res.status(200).json({
+            success: true,
+            message: "Login successful",
+            token,
+            user,
+        });
+
+    } catch (error) {
+        console.error("Verify OTP Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "OTP verification failed",
+        });
+    }
+};
+
+
+
+
+
+
 module.exports = {
     signup,
     login,
-    getProfile
+    getProfile,
+    sendOtp,
+    verifyOtp,
 };
