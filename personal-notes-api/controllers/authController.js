@@ -196,14 +196,16 @@ const getProfile = async (req, res) => {
 
 
 
+
 const sendOtp = async (req, res) => {
     try {
         const { email } = req.body;
 
-        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        if (typeof email !== "string" ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
             return res.status(400).json({
                 success: false,
-                message: "Please enter a valid email address",
+                message: "Please enter a valid email address"
             });
         }
 
@@ -211,72 +213,97 @@ const sendOtp = async (req, res) => {
 
        
         const userResult = await pool.query(
-            "SELECT id, name, email, is_active FROM public.users WHERE LOWER(email) = $1",
+            `SELECT id, name, email, is_active
+             FROM public.users
+             WHERE LOWER(email) = $1`,
             [normalizedEmail]
         );
 
         if (userResult.rows.length === 0) {
             return res.status(404).json({
                 success: false,
-                message: "Email is not registered",
+                message: "Email is not registered"
             });
         }
 
         if (!userResult.rows[0].is_active) {
             return res.status(403).json({
                 success: false,
-                message: "Account is deactivated. Please contact support.",
+                message: "Account is deactivated"
             });
         }
 
-    
         const otp = crypto.randomInt(100000, 1000000).toString();
 
        
         const otpHash = await bcrypt.hash(otp, 10);
 
+      
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-      
+     
         await pool.query(
-            "DELETE FROM email_otps WHERE email = $1",
-            [normalizedEmail]
+            `DELETE FROM public.email_otps
+             WHERE email = $1 AND purpose = $2`,
+            [normalizedEmail, "login"]
         );
 
      
         await pool.query(
-            `INSERT INTO email_otps (email, otp_hash, expires_at)
-             VALUES ($1, $2, $3)`,
-            [normalizedEmail, otpHash, expiresAt]
+            `INSERT INTO public.email_otps
+             (email, purpose, otp_hash, expires_at, attempts, created_at)
+             VALUES ($1, $2, $3, $4, 0, NOW())`,
+            [normalizedEmail, "login", otpHash, expiresAt]
         );
 
-       
-        await transporter.sendMail({
-            from: process.env.EMAIL_USER,
-            to: normalizedEmail,
-            subject: "Your Login OTP",
-            html: `
-                <h2>Email Verification</h2>
-                <p>Your OTP is:</p>
-                <h1>${otp}</h1>
-                <p>This OTP expires in 5 minutes.</p>
-                <p>Do not share this OTP with anyone.</p>
-            `,
-        });
+        try {
+          
+            await transporter.sendMail({
+                from: `"My Application" <${process.env.EMAIL_USER}>`,
+                to: normalizedEmail,
+                subject: "Your Login Verification OTP",
+                html: `
+                    <div style="font-family: Arial; padding: 20px;">
+                        <h2>Email Verification</h2>
+                        <p>Your login OTP is:</p>
+                        <h1 style="color: blue;">${otp}</h1>
+                        <p>This OTP expires in 5 minutes.</p>
+                        <p>Do not share this OTP with anyone.</p>
+                    </div>
+                `
+            });
+
+        } catch (mailError) {
+            console.error("Nodemailer Error:", mailError);
+
+          
+            await pool.query(
+                `DELETE FROM public.email_otps
+                 WHERE email = $1 AND purpose = $2`,
+                [normalizedEmail, "login"]
+            );
+
+            return res.status(502).json({
+                success: false,
+                message: "Unable to send OTP email. Please try again."
+            });
+        }
 
         return res.status(200).json({
             success: true,
-            message: "OTP sent successfully",
+            message: "OTP sent successfully. Please check your email."
         });
 
     } catch (error) {
-        console.error("Send OTP Error:", error);
+        console.error("Send OTP Controller Error:", error);
+
         return res.status(500).json({
             success: false,
-            message: "Unable to send OTP",
+            message: "Unable to send OTP"
         });
     }
 };
+
 
 
 
@@ -300,7 +327,6 @@ const verifyOtp = async (req, res) => {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        // Find OTP record
         const otpResult = await pool.query(
             `SELECT * FROM email_otps
              WHERE email = $1
